@@ -1,1 +1,12 @@
 @import "tailwindcss";
+
+@theme {
+  --color-neon: #c6ff00;
+  --font-display: "Arial Black", Arial, sans-serif;
+}
+
+body {
+  background: #000;
+  color: #fff;
+  font-family: Arial, sans-serif;
+}
