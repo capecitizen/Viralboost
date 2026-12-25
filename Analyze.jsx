@@ -21,6 +21,8 @@ export default function Analyze({ userId }) {
   const [link, setLink] = useState('')
   const [savedLink, setSavedLink] = useState('')
   const [status, setStatus] = useState('')
+  const [analyzing, setAnalyzing] = useState(false)
+const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [stored, setStored] = useState(false)
 
@@ -79,7 +81,65 @@ export default function Analyze({ userId }) {
     problems.push('We couldn’t read this video’s length. Try an MP4 (H.264) file.')
   const wrongShape = meta?.width > 0 &&
     Math.abs(meta.width / meta.height - (platform.ratio === '9:16' ? 9 / 16 : 16 / 9)) > 0.05
+async function extractFrames() {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement('video')
+    video.muted = true
+    video.playsInline = true
+    video.src = URL.createObjectURL(file)
+    video.onloadedmetadata = async () => {
+      try {
+        const canvas = document.createElement('canvas')
+        const scale = Math.min(1, 512 / video.videoWidth)
+        canvas.width = Math.round(video.videoWidth * scale)
+        canvas.height = Math.round(video.videoHeight * scale)
+        const ctx = canvas.getContext('2d')
+        const times = [0.1, 0.25, 0.5, 0.75, 0.95].map(p => Math.max(0.1, video.duration * p))
+        const frames = []
+        for (const t of times) {
+          await new Promise(done => {
+            video.onseeked = done
+            video.currentTime = t
+          })
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+          frames.push(canvas.toDataURL('image/jpeg', 0.7).split(',')[1])
+        }
+        URL.revokeObjectURL(video.src)
+        resolve(frames)
+      } catch (e) { reject(e) }
+    }
+    video.onerror = () => reject(new Error('Could not read video frames'))
+  })
+}
 
+async function analyze() {
+  if (!file) { setStatus('Choose a video file first. Links cannot be analyzed yet.'); return }
+  setAnalyzing(true)
+  setResult(null)
+  setStatus('Analyzing your video with AI...')
+  try {
+    const frames = await extractFrames()
+    const r = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        frames,
+        platform: platform.name,
+        niches: [],
+        duration: meta?.duration || 0,
+        fileName: file.name
+      })
+    })
+    const data = await r.json()
+    if (!r.ok) throw new Error(data.error || 'Analysis failed')
+    setResult(data)
+    setStatus('Analysis ready.')
+  } catch (e) {
+    setStatus('Analysis failed: ' + e.message)
+  } finally {
+    setAnalyzing(false)
+  }
+}
   async function upload() {
     setBusy(true)
     setStatus('')
@@ -131,6 +191,22 @@ export default function Analyze({ userId }) {
         <p className="mt-2 text-sm">Links aren’t saved to storage, and their length and size aren’t checked. Upload the file to save it.</p>
       </div>}
 
+      <button className={primary} disabled={!file || analyzing} onClick={analyze}>
+  {analyzing ? 'Analyzing...' : 'Analyze with AI'}
+</button>
+
+{result && <div className="rounded-2xl border-2 border-white/40 p-4 space-y-3">
+  <p><strong>Hook score:</strong> {result.hookScore}/100</p>
+  <p>{result.summary}</p>
+  <p><strong>Hook:</strong> {result.hookFeedback}</p>
+  <div><strong>Titles</strong>{result.titles?.map(t => <p key={t}>• {t}</p>)}</div>
+  <p><strong>Description:</strong> {result.description}</p>
+  <p><strong>Hashtags:</strong> {result.hashtags?.join(' ')}</p>
+  <p><strong>Best time:</strong> {result.bestTime}</p>
+  <p>{result.bestTimeReason}</p>
+  <p><strong>Cover text:</strong> {result.coverText}</p>
+  <div><strong>Improve</strong>{result.improvements?.map(t => <p key={t}>• {t}</p>)}</div>
+</div>}
       {status && <p role="status" className="text-neon">{status}</p>}
     </>
   )
