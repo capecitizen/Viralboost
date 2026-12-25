@@ -31,7 +31,7 @@ hookScore is 0-100. Give 8-12 hashtags. Be specific to what you see, do not inve
     }
 
     const r = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
       {
         method: 'POST',
         headers: {
